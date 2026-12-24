@@ -1,0 +1,71 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+@theme {
+  --color-primary: #6366f1;
+  --color-secondary: #8b5cf6;
+  --color-ink: #0f172a;
+  --color-success: #10b981;
+  --color-danger: #ef4444;
+  --font-sans: 'Inter', system-ui, sans-serif;
+}
+body {
+  @apply text-ink dark:bg-ink bg-slate-50 dark:text-slate-100;
+}
+:focus-visible {
+  @apply outline-primary outline-2 outline-offset-2;
+}
+@layer components {
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800;
+  }
+  .btn {
+    @apply bg-primary hover:bg-secondary inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-5 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply text-ink inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 font-semibold transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700;
+  }
+  .btn-danger {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-red-600 px-5 font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .input {
+    @apply text-ink min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100;
+  }
+}
+.rise {
+  animation: rise 0.5s ease-out backwards;
+}
+.float {
+  animation: float 5s ease-in-out infinite;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+progress {
+  appearance: none;
+  height: 8px;
+}
+progress::-webkit-progress-bar {
+  background: #e2e8f0;
+  border-radius: 8px;
+}
+progress::-webkit-progress-value {
+  background: var(--color-primary);
+  border-radius: 8px;
+}
+progress::-moz-progress-bar {
+  background: var(--color-primary);
+}

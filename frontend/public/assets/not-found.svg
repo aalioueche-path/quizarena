@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" fill="none" role="img" aria-label="Page not found illustration">
+  <rect x="20" y="20" width="320" height="180" rx="24" fill="#EEF2FF"/>
+  <circle cx="80" cy="64" r="24" fill="#DDD6FE"/>
+  <circle cx="288" cy="156" r="30" fill="#C7D2FE"/>
+  <rect x="92" y="56" width="176" height="108" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <text x="180" y="124" fill="#6366F1" font-family="Inter,system-ui,sans-serif" font-size="54" font-weight="800" text-anchor="middle">404</text>
+  <rect x="128" y="138" width="104" height="8" rx="4" fill="#E2E8F0"/>
+  <circle cx="256" cy="64" r="18" fill="#8B5CF6"/>
+  <text x="256" y="70" fill="#FFFFFF" font-family="Inter,system-ui,sans-serif" font-size="18" font-weight="800" text-anchor="middle">?</text>
+</svg>

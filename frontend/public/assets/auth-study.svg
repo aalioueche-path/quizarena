@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" fill="none" role="img" aria-label="Educational assessment illustration">
+  <defs>
+    <linearGradient id="authGrad" x1="0" y1="0" x2="420" y2="420" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="420" rx="28" fill="url(#authGrad)"/>
+  <circle cx="340" cy="84" r="70" fill="#FFFFFF" opacity="0.1"/>
+  <circle cx="76" cy="348" r="88" fill="#FFFFFF" opacity="0.08"/>
+  <!-- Stacked books -->
+  <rect x="78" y="294" width="264" height="36" rx="10" fill="#FFFFFF" opacity="0.95"/>
+  <rect x="94" y="252" width="232" height="36" rx="10" fill="#E0E7FF"/>
+  <rect x="114" y="210" width="192" height="36" rx="10" fill="#C7D2FE"/>
+  <!-- Check card -->
+  <rect x="108" y="72" width="204" height="122" rx="18" fill="#FFFFFF"/>
+  <rect x="132" y="96" width="110" height="12" rx="6" fill="#0F172A"/>
+  <rect x="132" y="120" width="156" height="10" rx="5" fill="#E2E8F0"/>
+  <rect x="132" y="140" width="132" height="10" rx="5" fill="#E2E8F0"/>
+  <circle cx="272" cy="166" r="16" fill="#10B981"/>
+  <path d="M265 166l4.5 4.5 8.5-9" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Caption bar -->
+  <rect x="120" y="352" width="180" height="12" rx="6" fill="#FFFFFF" opacity="0.8"/>
+  <rect x="150" y="372" width="120" height="8" rx="4" fill="#FFFFFF" opacity="0.45"/>
+</svg>
