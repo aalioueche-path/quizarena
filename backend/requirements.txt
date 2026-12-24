@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+sqlalchemy>=2.1
+alembic
+psycopg[binary]
+pydantic[email]
+pyjwt
+bcrypt
+python-dotenv
+httpx
+pytest
+black
+ruff
+python-multipart
