@@ -1,6 +1,6 @@
 # QuizArena v3
 
-[![CI](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml)
+[![CI](https://github.com/aalioueche-path/quizarena/actions/workflows/ci.yml/badge.svg)](https://github.com/aalioueche-path/quizarena/actions/workflows/ci.yml)
 
 Complete responsive university quiz platform built with **React, TypeScript, Vite, Tailwind CSS, React Router, Axios** and **FastAPI, SQLAlchemy, Pydantic, Alembic, PostgreSQL, JWT, and bcrypt**.
 
@@ -19,7 +19,7 @@ Before final submission, replace these placeholders with the three verified memb
 - Frontend: `https://YOUR-VERCEL-APP.vercel.app`
 - Backend: `https://YOUR-RENDER-SERVICE.onrender.com`
 - API documentation: `https://YOUR-RENDER-SERVICE.onrender.com/docs`
-- Public Kanban: `https://github.com/OWNER/REPOSITORY/projects`
+- Public Kanban: `https://github.com/aalioueche-path/quizarena/projects`
 
 ## Quick Start (Windows cmd)
 
