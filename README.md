@@ -1,6 +1,25 @@
 # QuizArena v3
 
+[![CI](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml)
+
 Complete responsive university quiz platform built with **React, TypeScript, Vite, Tailwind CSS, React Router, Axios** and **FastAPI, SQLAlchemy, Pydantic, Alembic, PostgreSQL, JWT, and bcrypt**.
+
+## Project team
+
+Before final submission, replace these placeholders with the three verified member names and GitHub accounts:
+
+1. Student 1 — Full name / GitHub / main responsibilities
+2. Student 2 — Full name / GitHub / main responsibilities
+3. Student 3 — Full name / GitHub / main responsibilities
+
+## Live links
+
+> Deployment values must be replaced before the presentation:
+
+- Frontend: `https://YOUR-VERCEL-APP.vercel.app`
+- Backend: `https://YOUR-RENDER-SERVICE.onrender.com`
+- API documentation: `https://YOUR-RENDER-SERVICE.onrender.com/docs`
+- Public Kanban: `https://github.com/OWNER/REPOSITORY/projects`
 
 ## Quick Start (Windows cmd)
 
@@ -68,8 +87,12 @@ docker compose up --build
 
 ## Documentation & CI
 
-- **UML diagrams (Mermaid):** [docs/uml.md](docs/uml.md)
+- **UML diagrams (6 required views):** [docs/uml.md](docs/uml.md)
 - **API reference:** [docs/api.md](docs/api.md)
+- **Architecture decisions:** [docs/ADR.md](docs/ADR.md)
+- **Deployment guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **Sprint 1 report:** [docs/SPRINT_1.md](docs/SPRINT_1.md)
+- **Sprint 2 report:** [docs/SPRINT_2.md](docs/SPRINT_2.md)
 - **CI workflow:** [.github/workflows/ci.yml](.github/workflows/ci.yml)
 
 ## Visual Asset Attribution

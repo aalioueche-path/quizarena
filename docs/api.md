@@ -41,6 +41,7 @@ Authentication uses Bearer JWT tokens in the `Authorization: Bearer <token>` hea
 | PUT | `/api/teacher/quizzes/{id}/status` | Change status (`DRAFT`, `PUBLISHED`, `ARCHIVED`) |
 | GET | `/api/teacher/imports` | List recent import reports |
 | POST | `/api/teacher/import?save=false|true` | Validate/preview or commit CSV/JSON import |
+| POST | `/api/teacher/import/opentdb?amount=10&category=&difficulty=&save=false|true` | Preview or commit questions from Open Trivia DB (8s timeout, 10-minute cache) |
 | GET | `/api/teacher/results?quiz_id=` | Completed attempts on owned quizzes |
 | GET | `/api/teacher/results/{attempt_id}` | Full question-by-question review |
 | GET | `/api/teacher/analytics?quiz_id=` | Score distribution buckets & most missed questions |

@@ -11,7 +11,7 @@ from app.models import (
     Question,
     Quiz,
 )
-from app.services import importer, reports
+from app.services import importer, opentdb, reports
 from app.services.quiz import grade, rows
 
 router = APIRouter(prefix="/api")
@@ -136,6 +136,73 @@ def import_questions(
             )
         )
         db.commit()
+    return {
+        "total": len(parsed),
+        "imported": len(valid),
+        "rejected": rejected,
+        "preview": valid[:50],
+    }
+
+
+@router.post("/teacher/import/opentdb")
+def import_opentdb_questions(
+    amount: int = 10,
+    category: int | None = None,
+    difficulty: str | None = None,
+    save: bool = False,
+    user=Depends(teacher),
+    db=Depends(core.get_db),
+):
+    try:
+        parsed = opentdb.fetch_questions(amount, category, difficulty)
+    except opentdb.OpenTDBError as error:
+        raise HTTPException(502, str(error)) from None
+
+    existing = set(
+        db.scalars(select(Question.text).where(Question.owner_id == user.id))
+    )
+    valid, rejected = importer.check_rows(
+        [(item["row"], item) for item in parsed], existing
+    )
+
+    if save:
+        mine = rows(db, Category, Category.owner_id == user.id)
+        categories = {c.name: c for c in mine}
+        for item in valid:
+            quiz_category = categories.get(item["category"])
+            if not quiz_category:
+                quiz_category = Category(owner_id=user.id, name=item["category"])
+                db.add(quiz_category)
+                db.flush()
+                categories[quiz_category.name] = quiz_category
+            question = Question(
+                owner_id=user.id,
+                category_id=quiz_category.id,
+                text=item["text"],
+                difficulty=item["difficulty"],
+                points=item["points"],
+            )
+            db.add(question)
+            db.flush()
+            db.add_all(
+                Option(
+                    question_id=question.id,
+                    text=text,
+                    is_correct=index == item["correct"],
+                )
+                for index, text in enumerate(item["options"])
+            )
+        db.add(
+            ImportReport(
+                owner_id=user.id,
+                filename="OpenTriviaDB",
+                total=len(parsed),
+                imported=len(valid),
+                rejected=rejected,
+            )
+        )
+        db.commit()
+
     return {
         "total": len(parsed),
         "imported": len(valid),

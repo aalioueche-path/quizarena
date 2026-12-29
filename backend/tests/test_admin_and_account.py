@@ -50,6 +50,14 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
         ).status_code
         == 200
     )
+    assert (
+        client.put(
+            f"/api/admin/users/{ali_id}",
+            json={"role": "STUDENT"},
+            headers=admin,
+        ).status_code
+        == 400
+    )
 
     # Registration closed via platform settings
     cfg = client.put(

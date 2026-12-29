@@ -27,6 +27,9 @@ export default function ImportQuestions() {
   const [report, setReport] = useState<Report>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [amount, setAmount] = useState(10)
+  const [category, setCategory] = useState('')
+  const [difficulty, setDifficulty] = useState('')
   const history = useGet<HistoryItem[]>('/api/teacher/imports')
 
   async function send(chosen: File, save: boolean) {
@@ -43,6 +46,29 @@ export default function ImportQuestions() {
         setFile(undefined)
         history.reload()
       }
+    } catch (e) {
+      setReport(undefined)
+      setStatus('')
+      setError(message(e))
+    }
+  }
+
+  async function opentdb(save: boolean) {
+    setError('')
+    setStatus('Working…')
+    try {
+      const params = new URLSearchParams({
+        amount: String(amount),
+        save: String(save),
+      })
+      if (category) params.set('category', category)
+      if (difficulty) params.set('difficulty', difficulty)
+      const { data } = await api.post<Report>(
+        `/api/teacher/import/opentdb?${params}`,
+      )
+      setReport(data)
+      setStatus(save ? `${data.imported} questions imported successfully.` : '')
+      if (save) history.reload()
     } catch (e) {
       setReport(undefined)
       setStatus('')
@@ -181,6 +207,64 @@ export default function ImportQuestions() {
           />
         </section>
       )}
+
+      <section className="card space-y-3">
+        <h2 className="text-lg font-bold">Import from Open Trivia DB</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Fetch public technology and general-knowledge questions. Requests use
+          a server-side timeout and cache.
+        </p>
+        <div className="grid gap-3 md:grid-cols-3">
+          <label className="text-sm font-medium">
+            Amount (1–50)
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={amount}
+              onChange={(e) => setAmount(Number(e.target.value))}
+              className="input mt-1 w-full"
+            />
+          </label>
+          <label className="text-sm font-medium">
+            Category ID (optional)
+            <input
+              type="number"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="18 = Computer Science"
+              className="input mt-1 w-full"
+            />
+          </label>
+          <label className="text-sm font-medium">
+            Difficulty
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value)}
+              className="input mt-1 w-full"
+            >
+              <option value="">Any difficulty</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => opentdb(false)}
+          >
+            Preview questions
+          </button>
+          {report?.preview.length && !file ? (
+            <button type="button" className="btn" onClick={() => opentdb(true)}>
+              Import {report.imported} questions
+            </button>
+          ) : null}
+        </div>
+      </section>
     </div>
   )
 }

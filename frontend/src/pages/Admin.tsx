@@ -105,8 +105,7 @@ export function AdminUsers() {
         <div>
           <h1 className="text-3xl font-extrabold">User management</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Create teacher accounts, update roles, and activate or deactivate
-            users.
+            Create accounts with a fixed role and activate or deactivate users.
           </p>
         </div>
         <button
@@ -115,7 +114,7 @@ export function AdminUsers() {
           onClick={() => setShowCreate(!showCreate)}
         >
           {showCreate ? <X className="size-4" /> : <Plus className="size-4" />}
-          {showCreate ? 'Close form' : 'Create teacher'}
+          {showCreate ? 'Close form' : 'Create account'}
         </button>
       </div>
 
@@ -124,7 +123,9 @@ export function AdminUsers() {
 
       {showCreate && (
         <form onSubmit={createTeacher} className="card rise space-y-4">
-          <h2 className="text-lg font-extrabold">Create account</h2>
+          <h2 className="text-lg font-extrabold">
+            Create teacher, student, or administrator account
+          </h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm font-medium">
               Full name
@@ -210,30 +211,17 @@ export function AdminUsers() {
               )}
             </span>,
             u.email,
-            <select
-              className="input min-h-9 w-auto py-1 text-sm"
-              aria-label={`Role for ${u.full_name}`}
-              disabled={u.is_me}
-              value={u.role}
-              onChange={(e) => {
-                const nextRole = e.target.value
-                setConfirmState({
-                  title: 'Change user role?',
-                  message: `Change ${u.full_name}'s role from ${u.role} to ${nextRole}?`,
-                  label: 'Update role',
-                  run: () =>
-                    updateUser(
-                      u,
-                      { role: nextRole },
-                      `${u.full_name} is now a ${nextRole.toLowerCase()}.`,
-                    ),
-                })
-              }}
+            <Badge
+              tone={
+                u.role === 'ADMIN'
+                  ? 'indigo'
+                  : u.role === 'TEACHER'
+                    ? 'violet'
+                    : 'slate'
+              }
             >
-              <option value="STUDENT">Student</option>
-              <option value="TEACHER">Teacher</option>
-              <option value="ADMIN">Admin</option>
-            </select>,
+              {u.role[0] + u.role.slice(1).toLowerCase()}
+            </Badge>,
             <Badge tone={u.is_active ? 'emerald' : 'red'}>
               {u.is_active ? 'active' : 'inactive'}
             </Badge>,
