@@ -187,3 +187,127 @@ sequenceDiagram
     UI->>API: GET /api/student/attempts/:id/result
     API-->>UI: Score, pass/fail, counts, review (only if show_corrections=true)
 ```
+
+## 4. Use-Case Diagram
+
+```mermaid
+flowchart LR
+    Student((Student))
+    Teacher((Teacher))
+    Admin((Administrator))
+
+    Student --> UC1[Register and login]
+    Student --> UC2[View published quizzes]
+    Student --> UC3[Start timed attempt]
+    Student --> UC4[Answer and mark questions]
+    Student --> UC5[Submit and view result]
+    Student --> UC6[View history and leaderboard]
+
+    Teacher --> UC7[Create and manage questions]
+    Teacher --> UC8[Build manual or random quizzes]
+    Teacher --> UC9[Import CSV, JSON or Open Trivia DB]
+    Teacher --> UC10[View results and analytics]
+
+    Admin --> UC11[Manage users]
+    Admin --> UC12[Archive or restore quizzes]
+    Admin --> UC13[Configure platform settings]
+
+    UC3 -. server timing .-> Attempt[(Server attempt)]
+    UC9 -. timeout/cache .-> External[(Open Trivia DB)]
+```
+
+## 5. Class / Domain Diagram
+
+```mermaid
+classDiagram
+    class User {+int id +string role +string email +bool is_active}
+    class Category {+int id +string name}
+    class Question {+int id +string text +string difficulty +float points}
+    class Option {+int id +string text +bool is_correct}
+    class Quiz {+int id +string status +string selection_mode +int duration_seconds +int margin_seconds}
+    class QuizQuestion {+int position}
+    class QuizRule {+string difficulty +int quota}
+    class Attempt {+int id +string status +datetime started_at +datetime expires_at +float score}
+    class AttemptQuestion {+int position +bool marked +int selected_option_id}
+    class ImportReport {+int id +string filename +int imported +json rejected}
+
+    User "1" --> "*" Category : owns
+    User "1" --> "*" Question : owns
+    User "1" --> "*" Quiz : owns
+    User "1" --> "*" Attempt : takes
+    Category "1" --> "*" Question : groups
+    Question "1" --> "*" Option : has
+    Quiz "1" --> "*" QuizQuestion : contains
+    Question "1" --> "*" QuizQuestion : linked by
+    Quiz "1" --> "*" QuizRule : defines
+    Quiz "1" --> "*" Attempt : receives
+    Attempt "1" --> "*" AttemptQuestion : contains
+    Question "1" --> "*" AttemptQuestion : snapshots
+```
+
+## 6. Attempt State-Transition Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> IN_PROGRESS: POST start
+    IN_PROGRESS --> SUBMITTED: submit before expires_at + margin
+    IN_PROGRESS --> EXPIRED: deadline exceeded
+    IN_PROGRESS --> IN_PROGRESS: autosave answer
+    SUBMITTED --> [*]
+    EXPIRED --> [*]
+
+    note right of IN_PROGRESS
+        Guards: authenticated student owns attempt;
+        deadline has not been exceeded.
+    end note
+
+    note right of SUBMITTED
+        Submission is atomic and cannot be repeated.
+    end note
+```
+
+## 7. Import Activity Diagram
+
+```mermaid
+flowchart TD
+    A[Teacher selects CSV, JSON or Open Trivia DB] --> B{Source valid?}
+    B -->|CSV/JSON| C[Read UTF-8 or CP1252]
+    C --> D[Parse rows]
+    B -->|Open Trivia DB| E[Call external API with timeout]
+    E --> F{Response valid and non-empty?}
+    F -->|No| G[Return 502 with clean error]
+    F -->|Yes| D
+    D --> H[Normalize HTML and whitespace]
+    H --> I[Validate required fields and difficulty]
+    I --> J{Duplicate or invalid?}
+    J -->|Yes| K[Add rejected-row reason]
+    J -->|No| L[Add valid preview item]
+    K --> M{More rows?}
+    L --> M
+    M -->|Yes| H
+    M -->|No| N[Return preview report]
+    N --> O{Teacher confirms save?}
+    O -->|No| P[End]
+    O -->|Yes| Q[Create categories/questions/options atomically]
+    Q --> R[Save import report and commit]
+```
+
+## 8. Deployment Diagram
+
+```mermaid
+flowchart LR
+    Browser[Desktop or mobile browser] -->|HTTPS / Vite SPA| Vercel[Vercel frontend]
+    Browser -->|HTTPS REST| Render[Render FastAPI backend]
+    Vercel -->|API calls| Render
+    Render -->|TLS PostgreSQL| Neon[(Neon or Supabase PostgreSQL)]
+    Render -->|HTTPS| SMTP[SMTP provider]
+    Render -->|HTTPS timeout 8 s / cache 10 min| TDB[Open Trivia DB]
+
+    subgraph DevOps
+        GH[GitHub repository]
+        Actions[GitHub Actions CI]
+        GH --> Actions
+        Actions -->|test and build| Vercel
+        Actions -->|test| Render
+    end
+```

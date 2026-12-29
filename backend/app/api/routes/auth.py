@@ -66,6 +66,12 @@ def login(body: Login, db=Depends(core.get_db)):
         or not core.verify_password(body.password, user.password_hash)
     ):
         raise HTTPException(401, "Wrong email or password")
+    if body.role and body.role != user.role:
+        raise HTTPException(
+            403,
+            "This account is registered as "
+            f"{user.role.lower()}, not {body.role.lower()}",
+        )
     return token(user)
 
 

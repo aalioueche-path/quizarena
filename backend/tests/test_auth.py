@@ -18,6 +18,14 @@ def test_register_login_roles_and_deactivation():
     assert client.get("/api/me", headers=head).json()["role"] == "STUDENT"
     assert client.post("/api/auth/register", json=BODY).status_code == 409
     assert client.post("/api/auth/login", json=BODY).status_code == 200
+    assert (
+        client.post("/api/auth/login", json=BODY | {"role": "TEACHER"}).status_code
+        == 403
+    )
+    assert (
+        client.post("/api/auth/login", json=BODY | {"role": "STUDENT"}).status_code
+        == 200
+    )
     wrong = BODY | {"password": "Wrong1234"}
     assert client.post("/api/auth/login", json=wrong).status_code == 401
     assert client.get("/api/dashboard", headers=head).json()["stats"]["completed"] == 0

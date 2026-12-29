@@ -88,7 +88,11 @@ def update_user(
     if body.full_name is not None:
         target.full_name = body.full_name.strip()
     if body.role is not None:
-        target.role = body.role
+        raise HTTPException(
+            400,
+            "Roles cannot be changed after creation. "
+            "Create a new account with the required role.",
+        )
     if body.is_active is not None:
         target.is_active = body.is_active
     db.commit()

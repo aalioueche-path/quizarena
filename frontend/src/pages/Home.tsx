@@ -1,5 +1,5 @@
 import { BarChart3, Menu, ShieldCheck, Timer, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useGet } from '../api'
 import { home, useAuth } from '../auth'
@@ -14,6 +14,149 @@ const FEATURES = [
   ],
   [BarChart3, 'Clear progress', 'Scores and rankings show where you stand.'],
 ] as const
+
+function Starfield() {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (
+      !canvas ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const hue = 217
+    let width = 0
+    let height = 0
+    let frame = 0
+
+    const cache = document.createElement('canvas')
+    cache.width = 100
+    cache.height = 100
+    const cacheContext = cache.getContext('2d')
+    if (!cacheContext) return
+
+    const half = cache.width / 2
+    const gradient = cacheContext.createRadialGradient(
+      half,
+      half,
+      0,
+      half,
+      half,
+      half,
+    )
+    gradient.addColorStop(0.025, '#fff')
+    gradient.addColorStop(0.1, `hsl(${hue}, 61%, 33%)`)
+    gradient.addColorStop(0.25, `hsl(${hue}, 64%, 6%)`)
+    gradient.addColorStop(1, 'transparent')
+    cacheContext.fillStyle = gradient
+    cacheContext.beginPath()
+    cacheContext.arc(half, half, half, 0, Math.PI * 2)
+    cacheContext.fill()
+
+    function random(min: number, max?: number) {
+      if (max === undefined) {
+        max = min
+        min = 0
+      }
+      if (min > max) [min, max] = [max, min]
+      return Math.floor(Math.random() * (max - min + 1)) + min
+    }
+
+    function maxOrbit(x: number, y: number) {
+      const max = Math.max(x, y)
+      const diameter = Math.round(Math.sqrt(max * max + max * max))
+      return diameter / 2
+    }
+
+    const stars: {
+      orbitRadius: number
+      radius: number
+      orbitX: number
+      orbitY: number
+      timePassed: number
+      speed: number
+      alpha: number
+    }[] = []
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      const scale = window.devicePixelRatio || 1
+      width = rect.width
+      height = rect.height
+      canvas.width = Math.round(width * scale)
+      canvas.height = Math.round(height * scale)
+      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+
+      stars.length = 0
+      const maxStars = 1400
+      for (let i = 0; i < maxStars; i += 1) {
+        const orbitRadius = random(maxOrbit(width, height))
+        stars.push({
+          orbitRadius,
+          radius: random(60, orbitRadius) / 12,
+          orbitX: width / 2,
+          orbitY: height / 2,
+          timePassed: random(0, maxStars),
+          speed: random(orbitRadius) / 50000,
+          alpha: random(2, 10) / 10,
+        })
+      }
+    }
+
+    const animation = () => {
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.globalAlpha = 0.8
+      ctx.fillStyle = `hsla(${hue}, 64%, 6%, 1)`
+      ctx.fillRect(0, 0, width, height)
+
+      ctx.globalCompositeOperation = 'lighter'
+      stars.forEach((star) => {
+        const x = Math.sin(star.timePassed) * star.orbitRadius + star.orbitX
+        const y = Math.cos(star.timePassed) * star.orbitRadius + star.orbitY
+        const twinkle = random(10)
+
+        if (twinkle === 1) star.alpha -= 0.05
+        else if (twinkle === 2) star.alpha += 0.05
+
+        ctx.globalAlpha = star.alpha
+        ctx.drawImage(
+          cache,
+          x - star.radius / 2,
+          y - star.radius / 2,
+          star.radius,
+          star.radius,
+        )
+        star.timePassed += star.speed
+      })
+
+      frame = window.requestAnimationFrame(animation)
+    }
+
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    animation()
+
+    return () => {
+      observer.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      id="canvas"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-0 h-full w-full"
+    />
+  )
+}
 
 export default function Home() {
   const { user } = useAuth()
@@ -89,12 +232,13 @@ export default function Home() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4">
-        <section className="grid items-center gap-10 py-12 md:grid-cols-2 md:py-16">
-          <div className="rise">
-            <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl">
+        <section className="relative grid items-center gap-10 overflow-hidden rounded-3xl bg-[#060e1b] px-4 py-12 md:grid-cols-2 md:px-8 md:py-16">
+          <Starfield />
+          <div className="rise relative z-10">
+            <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-5xl md:text-6xl">
               Learn. Test. Improve.
             </h1>
-            <p className="my-5 text-lg text-slate-600 dark:text-slate-300">
+            <p className="my-5 text-lg text-slate-200">
               A complete university quiz platform built for students, teachers,
               and administrators—with live server-side timing and analytics.
             </p>
@@ -116,13 +260,6 @@ export default function Home() {
                 </>
               )}
             </div>
-          </div>
-          <div className="float">
-            <img
-              src="/assets/hero-study.svg"
-              alt="Illustration of a timed QuizArena assessment interface"
-              className="w-full rounded-3xl shadow-xl"
-            />
           </div>
         </section>
 

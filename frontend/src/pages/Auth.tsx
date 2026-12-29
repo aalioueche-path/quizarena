@@ -15,6 +15,9 @@ export default function AuthPage({ isNew }: { isNew?: boolean }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loginRole, setLoginRole] = useState<'STUDENT' | 'TEACHER' | 'ADMIN'>(
+    'STUDENT',
+  )
   const strength = [/.{8}/, /[A-Z]/, /\d/, /\W/].filter((r) =>
     r.test(password),
   ).length
@@ -31,7 +34,10 @@ export default function AuthPage({ isNew }: { isNew?: boolean }) {
     setError('')
     try {
       const path = `/api/auth/${isNew ? 'register' : 'login'}`
-      const { data } = await api.post(path, { ...form, password })
+      const payload = isNew
+        ? { ...form, password }
+        : { ...form, password, role: loginRole }
+      const { data } = await api.post(path, payload)
       navigate(home(await signIn(data.access_token)))
     } catch (e) {
       setError(message(e))
@@ -57,6 +63,28 @@ export default function AuthPage({ isNew }: { isNew?: boolean }) {
           <h1 className="text-center text-2xl font-extrabold">
             {isNew ? 'Create your student account' : 'Sign in to your account'}
           </h1>
+          {!isNew && (
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium">Sign in as</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {(['STUDENT', 'TEACHER', 'ADMIN'] as const).map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    className={
+                      loginRole === role ? 'btn px-2' : 'btn-secondary px-2'
+                    }
+                    aria-pressed={loginRole === role}
+                    onClick={() => setLoginRole(role)}
+                  >
+                    {role === 'ADMIN'
+                      ? 'Administrator'
+                      : role[0] + role.slice(1).toLowerCase()}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {registrationClosed ? (
             <ErrorBanner text="Public student registration is currently closed by an administrator." />
           ) : (

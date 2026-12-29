@@ -3,12 +3,38 @@ import { useEffect, useState } from 'react'
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
+  timeout: 15000,
 })
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const slowTimer = window.setTimeout(() => {
+    window.dispatchEvent(new CustomEvent('quizarena-cold-start'))
+  }, 3000)
+  ;(config as typeof config & { __slowTimer?: number }).__slowTimer = slowTimer
   return config
 })
+api.interceptors.response.use(
+  (response) => {
+    const config = response.config as typeof response.config & {
+      __slowTimer?: number
+    }
+    if (config.__slowTimer) window.clearTimeout(config.__slowTimer)
+    return response
+  },
+  async (error) => {
+    const config = error.config as
+      | (typeof error.config & { __slowTimer?: number; __retried?: boolean })
+      | undefined
+    if (config?.__slowTimer) window.clearTimeout(config.__slowTimer)
+    if (config && !config.__retried && error.response?.status >= 500) {
+      config.__retried = true
+      await new Promise((resolve) => window.setTimeout(resolve, 1500))
+      return api(config)
+    }
+    return Promise.reject(error)
+  },
+)
 
 export function message(error: unknown): string {
   if (!axios.isAxiosError(error)) return 'Something went wrong'

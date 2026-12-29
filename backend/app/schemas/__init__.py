@@ -17,6 +17,7 @@ def check_bcrypt_length(value: str) -> str:
 class Login(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
+    role: Role | None = None
 
 
 class Register(Login):
