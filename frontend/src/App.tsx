@@ -10,7 +10,9 @@ import { Forbidden, NotFound } from './pages/ErrorPages'
 import Help from './pages/Help'
 import Home from './pages/Home'
 import ImportQuestions from './pages/Import'
+import Notifications from './pages/Notifications'
 import { ForgotPassword, ResetPassword } from './pages/PasswordReset'
+import VerifyEmail from './pages/VerifyEmail'
 import QuizBuilder from './pages/QuizBuilder'
 import {
   Analytics,
@@ -108,6 +110,7 @@ export default function App() {
           <Route path="/register" element={<AuthPage key="new" isNew />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           {PAGES.map(([path, role, page]) => (
             <Route
               key={path}
@@ -115,6 +118,14 @@ export default function App() {
               element={<Guard role={role}>{page}</Guard>}
             />
           ))}
+          <Route
+            path="/notifications"
+            element={
+              <AuthGuard>
+                <Notifications />
+              </AuthGuard>
+            }
+          />
           <Route
             path="/settings"
             element={

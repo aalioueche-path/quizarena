@@ -29,6 +29,9 @@ class User(Id, Base):
     password_hash: Mapped[str]
     role: Mapped[str]
     is_active: Mapped[bool] = mapped_column(default=True)
+    email_verified: Mapped[bool] = mapped_column(default=False)
+    pending_email: Mapped[str | None] = mapped_column(default=None)
+    token_version: Mapped[int] = mapped_column(default=0)
     theme: Mapped[str] = mapped_column(default="light")
     email_notifications: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -43,9 +46,17 @@ class Category(Id, Base):
 
 class Question(Id, Base):
     __tablename__ = "questions"
+    __table_args__ = (
+        CheckConstraint(
+            "question_type IN ('SINGLE_CHOICE','TRUE_FALSE','MULTIPLE_SELECT')"
+        ),
+    )
     owner_id: Mapped[int] = fk("users.id")
     category_id: Mapped[int] = fk("categories.id")
     text: Mapped[str]
+    question_type: Mapped[str] = mapped_column(default="SINGLE_CHOICE", index=True)
+    explanation: Mapped[str | None] = mapped_column(default=None)
+    partial_credit: Mapped[bool] = mapped_column(default=False)
     difficulty: Mapped[str] = mapped_column(index=True)
     points: Mapped[float]
 
@@ -69,6 +80,14 @@ class Quiz(Id, Base):
     margin_seconds: Mapped[int]
     passing_percent: Mapped[int]
     wrong_points: Mapped[float]
+    opens_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    closes_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    late_policy: Mapped[str] = mapped_column(default="ALLOW_UNTIL_DURATION")
+    max_attempts: Mapped[int | None] = mapped_column(nullable=True)
 
 
 class QuizQuestion(Id, Base):
@@ -88,9 +107,17 @@ class QuizRule(Id, Base):
 
 class Attempt(Id, Base):
     __tablename__ = "attempts"
-    __table_args__ = (UniqueConstraint("quiz_id", "student_id"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "quiz_id",
+            "student_id",
+            "attempt_number",
+            name="uq_attempts_quiz_student_number",
+        ),
+    )
     quiz_id: Mapped[int] = fk("quizzes.id")
     student_id: Mapped[int] = fk("users.id")
+    attempt_number: Mapped[int] = mapped_column(default=1)
     status: Mapped[str] = mapped_column(default="IN_PROGRESS", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -105,6 +132,7 @@ class AttemptQuestion(Id, Base):
     question_id: Mapped[int] = fk("questions.id")
     position: Mapped[int]
     selected_option_id: Mapped[int | None] = fk("options.id")
+    selected_option_ids: Mapped[list | None] = mapped_column(JSON, default=None)
     marked: Mapped[bool] = mapped_column(default=False)
 
 
@@ -124,6 +152,35 @@ class PasswordResetToken(Id, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class EmailVerificationToken(Id, Base):
+    __tablename__ = "email_verification_tokens"
+    __table_args__ = (CheckConstraint("purpose IN ('SIGNUP','EMAIL_CHANGE')"),)
+    user_id: Mapped[int] = fk("users.id")
+    email: Mapped[str]
+    purpose: Mapped[str] = mapped_column(index=True)
+    token_hash: Mapped[str] = mapped_column(unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Notification(Id, Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("user_id", "dedupe_key", name="uq_notifications_user_dedupe"),
+    )
+    user_id: Mapped[int] = fk("users.id")
+    type: Mapped[str] = mapped_column(index=True)
+    title: Mapped[str]
+    body: Mapped[str]
+    link: Mapped[str | None] = mapped_column(default=None)
+    dedupe_key: Mapped[str | None] = mapped_column(default=None, index=True)
+    is_read: Mapped[bool] = mapped_column(default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=now, index=True
+    )
 
 
 class PlatformSetting(Id, Base):

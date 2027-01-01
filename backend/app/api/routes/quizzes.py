@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +18,7 @@ from app.models import (
     User,
 )
 from app.schemas import AnswerIn, CategoryIn, QuestionIn, QuizIn, StatusIn
+from app.services import notifications as notify_service
 from app.services import quiz as service
 from app.services import settings as settings_service
 from app.services.quiz import rows
@@ -206,6 +209,7 @@ def delete_category(item_id: int, user=Depends(teacher), db=Depends(core.get_db)
 def questions(
     category_id: int | None = None,
     difficulty: str | None = None,
+    question_type: str | None = None,
     search: str | None = None,
     user=Depends(teacher),
     db=Depends(core.get_db),
@@ -220,16 +224,29 @@ def questions(
         query = query.where(Question.category_id == category_id)
     if difficulty:
         query = query.where(Question.difficulty == difficulty.upper())
+    if question_type:
+        query = query.where(Question.question_type == question_type.upper())
     if search:
         query = query.where(Question.text.ilike(f"%{search.strip()}%"))
+    opt_counts = dict(
+        db.execute(
+            select(Option.question_id, func.count())
+            .join(Question, Question.id == Option.question_id)
+            .where(Question.owner_id == user.id)
+            .group_by(Option.question_id)
+        ).all()
+    )
     return [
         {
             "id": q.id,
             "text": q.text,
+            "question_type": q.question_type,
             "difficulty": q.difficulty,
             "points": q.points,
             "category_id": q.category_id,
             "category": name,
+            "option_count": opt_counts.get(q.id, 0),
+            "has_explanation": bool(q.explanation),
         }
         for q, name in db.execute(query)
     ]
@@ -239,27 +256,32 @@ def questions(
 def get_question(item_id: int, user=Depends(teacher), db=Depends(core.get_db)):
     question = owned(db, Question, item_id, user)
     options = rows(db, Option, Option.question_id == question.id)
-    correct = next((i for i, o in enumerate(options) if o.is_correct), 0)
+    correct_indices = [i for i, o in enumerate(options) if o.is_correct]
     return {
         "id": question.id,
         "category_id": question.category_id,
         "text": question.text,
+        "question_type": question.question_type,
+        "explanation": question.explanation or "",
+        "partial_credit": question.partial_credit,
         "difficulty": question.difficulty,
         "points": question.points,
         "options": [o.text for o in options],
-        "correct": correct,
+        "correct": correct_indices[0] if correct_indices else 0,
+        "correct_indices": correct_indices,
     }
 
 
 @router.post("/teacher/questions", status_code=201)
 def add_question(body: QuestionIn, user=Depends(teacher), db=Depends(core.get_db)):
     owned(db, Category, body.category_id, user)
-    data = body.model_dump(exclude={"options", "correct"})
+    data = body.model_dump(exclude={"options", "correct", "correct_indices"})
     question = Question(owner_id=user.id, **data)
     db.add(question)
     db.flush()
+    correct_set = set(body.correct_indices or [])
     for i, text in enumerate(body.options):
-        db.add(Option(question_id=question.id, text=text, is_correct=i == body.correct))
+        db.add(Option(question_id=question.id, text=text, is_correct=i in correct_set))
     db.commit()
     return {"id": question.id}
 
@@ -273,23 +295,33 @@ def update_question(
 ):
     question = owned(db, Question, item_id, user)
     owned(db, Category, body.category_id, user)
-    question.category_id = body.category_id
-    question.text = body.text
-    question.difficulty = body.difficulty
-    question.points = body.points
     existing_options = rows(db, Option, Option.question_id == question.id)
-    if len(existing_options) == 4:
+    correct_set = set(body.correct_indices or [])
+    if len(existing_options) == len(body.options):
         for i, option in enumerate(existing_options):
             option.text = body.options[i]
-            option.is_correct = i == body.correct
+            option.is_correct = i in correct_set
     else:
+        if rows(db, AttemptQuestion, AttemptQuestion.question_id == item_id):
+            raise HTTPException(
+                409,
+                "Cannot change the number of options on a question "
+                "already used in student attempts",
+            )
         for option in existing_options:
             db.delete(option)
         db.flush()
         for i, text in enumerate(body.options):
             db.add(
-                Option(question_id=question.id, text=text, is_correct=i == body.correct)
+                Option(question_id=question.id, text=text, is_correct=i in correct_set)
             )
+    question.category_id = body.category_id
+    question.text = body.text
+    question.question_type = body.question_type
+    question.explanation = body.explanation
+    question.partial_credit = body.partial_credit
+    question.difficulty = body.difficulty
+    question.points = body.points
     db.commit()
     return {"id": question.id}
 
@@ -321,8 +353,11 @@ def my_quizzes(user=Depends(teacher), db=Depends(core.get_db)):
             "wrong_points": q.wrong_points,
             "selection_mode": q.selection_mode,
             "show_corrections": q.show_corrections,
+            "late_policy": q.late_policy,
+            "max_attempts": q.max_attempts,
             "questions": _question_count(db, q),
             "attempts": _attempt_count(db, q.id),
+            **service.quiz_availability(q),
         }
         for q in rows(db, Quiz, Quiz.owner_id == user.id)
     ]
@@ -344,9 +379,12 @@ def get_quiz(item_id: int, user=Depends(teacher), db=Depends(core.get_db)):
         "wrong_points": quiz.wrong_points,
         "selection_mode": quiz.selection_mode,
         "show_corrections": quiz.show_corrections,
+        "late_policy": quiz.late_policy,
+        "max_attempts": quiz.max_attempts,
         "question_ids": [link.question_id for link in links],
         "rules": {r.difficulty: r.quota for r in rules},
         "attempts": _attempt_count(db, quiz.id),
+        **service.quiz_availability(quiz),
     }
 
 
@@ -364,6 +402,10 @@ def add_quiz(body: QuizIn, user=Depends(teacher), db=Depends(core.get_db)):
         margin_seconds=body.margin_seconds,
         passing_percent=body.passing_percent,
         wrong_points=body.wrong_points,
+        opens_at=body.opens_at,
+        closes_at=body.closes_at,
+        late_policy=body.late_policy,
+        max_attempts=body.max_attempts,
     )
     db.add(quiz)
     db.flush()
@@ -375,8 +417,10 @@ def add_quiz(body: QuizIn, user=Depends(teacher), db=Depends(core.get_db)):
         )
     else:
         db.add_all(QuizQuestion(quiz_id=quiz.id, question_id=i) for i in ids)
+    if quiz.status == "PUBLISHED":
+        notify_service.notify_quiz_publication(db, quiz)
     db.commit()
-    return {"id": quiz.id}
+    return {"id": quiz.id, **service.quiz_availability(quiz)}
 
 
 @router.put("/teacher/quizzes/{item_id}")
@@ -387,6 +431,8 @@ def update_quiz(
     db=Depends(core.get_db),
 ):
     quiz = owned(db, Quiz, item_id, user)
+    was_published = quiz.status == "PUBLISHED"
+    prev_opens = quiz.opens_at
     has_attempts = _attempt_count(db, quiz.id) > 0
     ids, rules = _validate_quiz_body(db, body, user)
     quiz.title = body.title.strip()
@@ -396,6 +442,10 @@ def update_quiz(
     quiz.passing_percent = body.passing_percent
     quiz.wrong_points = body.wrong_points
     quiz.show_corrections = body.show_corrections
+    quiz.opens_at = body.opens_at
+    quiz.closes_at = body.closes_at
+    quiz.late_policy = body.late_policy
+    quiz.max_attempts = body.max_attempts
     if body.publish:
         quiz.status = "PUBLISHED"
     if not has_attempts:
@@ -413,8 +463,12 @@ def update_quiz(
             )
         else:
             db.add_all(QuizQuestion(quiz_id=quiz.id, question_id=i) for i in ids)
+    if quiz.status == "PUBLISHED" and (
+        not was_published or quiz.opens_at != prev_opens
+    ):
+        notify_service.notify_quiz_publication(db, quiz)
     db.commit()
-    return {"id": quiz.id}
+    return {"id": quiz.id, **service.quiz_availability(quiz)}
 
 
 @router.post("/teacher/quizzes/{item_id}/duplicate", status_code=201)
@@ -431,6 +485,10 @@ def duplicate_quiz(item_id: int, user=Depends(teacher), db=Depends(core.get_db))
         margin_seconds=source.margin_seconds,
         passing_percent=source.passing_percent,
         wrong_points=source.wrong_points,
+        opens_at=source.opens_at,
+        closes_at=source.closes_at,
+        late_policy=source.late_policy,
+        max_attempts=source.max_attempts,
     )
     db.add(copy)
     db.flush()
@@ -447,9 +505,12 @@ def set_status(
     item_id: int, body: StatusIn, user=Depends(teacher), db=Depends(core.get_db)
 ):
     quiz = owned(db, Quiz, item_id, user)
+    was_published = quiz.status == "PUBLISHED"
     if body.status == "PUBLISHED" and _question_count(db, quiz) == 0:
         raise HTTPException(422, "Cannot publish a quiz with no questions")
     quiz.status = body.status
+    if body.status == "PUBLISHED" and not was_published:
+        notify_service.notify_quiz_publication(db, quiz)
     db.commit()
 
 
@@ -469,10 +530,14 @@ def delete_quiz(item_id: int, user=Depends(teacher), db=Depends(core.get_db)):
 
 @router.get("/student/quizzes")
 def available(user=Depends(student), db=Depends(core.get_db)):
-    mine = {a.quiz_id: a for a in rows(db, Attempt, Attempt.student_id == user.id)}
+    by_quiz: dict[int, list[Attempt]] = defaultdict(list)
+    for a in rows(db, Attempt, Attempt.student_id == user.id):
+        by_quiz[a.quiz_id].append(a)
     result = []
     for q in rows(db, Quiz, Quiz.status == "PUBLISHED"):
         meta = _quiz_meta(db, q)
+        avail = service.quiz_availability(q)
+        summary = service.attempt_summary(q, by_quiz.get(q.id, []))
         result.append(
             {
                 "id": q.id,
@@ -483,8 +548,9 @@ def available(user=Depends(student), db=Depends(core.get_db)):
                 "passing_percent": q.passing_percent,
                 "wrong_points": q.wrong_points,
                 "show_corrections": q.show_corrections,
-                "attempt_id": getattr(mine.get(q.id), "id", None),
-                "attempt_status": getattr(mine.get(q.id), "status", None),
+                "late_policy": q.late_policy,
+                **avail,
+                **summary,
                 **meta,
             }
         )
@@ -496,10 +562,14 @@ def quiz_instructions(quiz_id: int, user=Depends(student), db=Depends(core.get_d
     quiz = db.get(Quiz, quiz_id)
     if not quiz or quiz.status != "PUBLISHED":
         raise HTTPException(404, "Quiz not found")
-    attempt = db.scalar(
-        select(Attempt).where(Attempt.quiz_id == quiz_id, Attempt.student_id == user.id)
-    )
+    attempts = db.scalars(
+        select(Attempt)
+        .where(Attempt.quiz_id == quiz_id, Attempt.student_id == user.id)
+        .order_by(Attempt.attempt_number.asc(), Attempt.id.asc())
+    ).all()
     meta = _quiz_meta(db, quiz)
+    avail = service.quiz_availability(quiz)
+    summary = service.attempt_summary(quiz, list(attempts))
     return {
         "id": quiz.id,
         "title": quiz.title,
@@ -511,8 +581,22 @@ def quiz_instructions(quiz_id: int, user=Depends(student), db=Depends(core.get_d
         "wrong_points": quiz.wrong_points,
         "show_corrections": quiz.show_corrections,
         "selection_mode": quiz.selection_mode,
-        "attempt_id": getattr(attempt, "id", None),
-        "attempt_status": getattr(attempt, "status", None),
+        "late_policy": quiz.late_policy,
+        "attempt_history": [
+            {
+                "id": a.id,
+                "attempt_number": a.attempt_number,
+                "status": a.status,
+                "score": a.score,
+                "submitted_at": (
+                    service.utc(a.submitted_at).isoformat() if a.submitted_at else None
+                ),
+            }
+            for a in attempts
+            if a.status != "IN_PROGRESS"
+        ],
+        **avail,
+        **summary,
         **meta,
     }
 

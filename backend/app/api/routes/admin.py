@@ -53,6 +53,7 @@ def create_user(
         password_hash=core.hash_password(body.password),
         role=body.role,
         is_active=True,
+        email_verified=True,
     )
     db.add(created)
     try:

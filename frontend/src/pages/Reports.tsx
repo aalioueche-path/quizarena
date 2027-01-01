@@ -141,7 +141,13 @@ export function TeacherResults() {
   const [quiz, setQuiz] = useState(params.get('quiz_id') || '')
   const [student, setStudent] = useState('')
   const [review, setReview] = useState<
-    { text: string; selected: string | null; correct: string }[]
+    {
+      text: string
+      selected: string | null
+      correct: string
+      outcome?: string
+      explanation?: string | null
+    }[]
   >([])
   const [error, setError] = useState('')
   const query = quiz
@@ -208,12 +214,17 @@ export function TeacherResults() {
         <div className="space-y-3 pt-2">
           <h2 className="text-xl font-extrabold">Attempt corrections</h2>
           {review.map((q, i) => (
-            <div key={i} className="card">
+            <div key={i} className="card space-y-1.5">
               <b>{q.text}</b>
               <p className="text-sm">Answered: {q.selected ?? 'none'}</p>
               <p className="text-sm text-emerald-700 dark:text-emerald-400">
                 Correct: {q.correct}
               </p>
+              {q.explanation && (
+                <p className="rounded-xl bg-indigo-50/70 p-2.5 text-xs whitespace-pre-line text-indigo-950 dark:bg-indigo-950/30 dark:text-indigo-200">
+                  <b>Explanation:</b> {q.explanation}
+                </p>
+              )}
             </div>
           ))}
         </div>

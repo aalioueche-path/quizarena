@@ -1,6 +1,9 @@
+from collections import defaultdict
+
 from sqlalchemy import func, select
 
 from app.models import Attempt, Question, Quiz, QuizQuestion, QuizRule, User
+from app.services import quiz as quiz_service
 from app.services import reports
 
 
@@ -98,10 +101,9 @@ def dashboard(db, user: User) -> dict:
     mine = reports.finished(db, Attempt.student_id == user.id)
     percents = [i["percent"] for i in mine]
     avg = round(sum(percents) / len(percents)) if percents else 0
-    taken_map = {
-        a.quiz_id: a
-        for a in db.scalars(select(Attempt).where(Attempt.student_id == user.id)).all()
-    }
+    by_quiz: dict[int, list[Attempt]] = defaultdict(list)
+    for a in db.scalars(select(Attempt).where(Attempt.student_id == user.id)).all():
+        by_quiz[a.quiz_id].append(a)
     published = db.scalars(
         select(Quiz).where(Quiz.status == "PUBLISHED").order_by(Quiz.id.desc()).limit(4)
     ).all()
@@ -118,8 +120,8 @@ def dashboard(db, user: User) -> dict:
                 "title": q.title,
                 "minutes": q.duration_seconds // 60,
                 "questions": _quiz_question_count(db, q),
-                "attempt_id": getattr(taken_map.get(q.id), "id", None),
-                "attempt_status": getattr(taken_map.get(q.id), "status", None),
+                **quiz_service.quiz_availability(q),
+                **quiz_service.attempt_summary(q, by_quiz.get(q.id, [])),
             }
             for q in published
         ],

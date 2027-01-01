@@ -13,6 +13,8 @@ export type User = {
   full_name: string
   email: string
   role: 'ADMIN' | 'TEACHER' | 'STUDENT'
+  email_verified?: boolean
+  pending_email?: string | null
   theme: ThemeMode
   email_notifications: boolean
   created_at?: string | null
@@ -23,6 +25,8 @@ type Auth = {
   signIn: (token: string) => Promise<User>
   signOut: () => void
   updateUser: (next: User) => void
+  refreshUser: () => Promise<User>
+  setToken: (token: string) => void
 }
 const Context = createContext<Auth>(null!)
 export const useAuth = () => useContext(Context)
@@ -36,15 +40,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('token')
     setUser(null)
   }
+  function setToken(token: string) {
+    localStorage.setItem('token', token)
+  }
   function updateUser(next: User) {
     setUser(next)
     if (next.theme) applyTheme(next.theme)
   }
-  async function signIn(token: string) {
-    localStorage.setItem('token', token)
+  async function refreshUser() {
     const { data } = await api.get<User>('/api/me')
     updateUser(data)
     return data
+  }
+  async function signIn(token: string) {
+    setToken(token)
+    return refreshUser()
   }
   useEffect(() => {
     applyTheme(getStoredTheme())
@@ -57,7 +67,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <Context.Provider value={{ user, ready, signIn, signOut, updateUser }}>
+    <Context.Provider
+      value={{
+        user,
+        ready,
+        signIn,
+        signOut,
+        updateUser,
+        refreshUser,
+        setToken,
+      }}
+    >
       {children}
     </Context.Provider>
   )

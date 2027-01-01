@@ -11,6 +11,7 @@ from app.models import (
     Question,
     Quiz,
 )
+from app.schemas import OpenTDBImportSelectedIn
 from app.services import importer, opentdb, reports
 from app.services.quiz import grade, rows
 
@@ -149,36 +150,58 @@ def import_opentdb_questions(
     amount: int = 10,
     category: int | None = None,
     difficulty: str | None = None,
+    question_type: str | None = None,
     save: bool = False,
     user=Depends(teacher),
     db=Depends(core.get_db),
 ):
     try:
-        parsed = opentdb.fetch_questions(amount, category, difficulty)
+        parsed = opentdb.fetch_questions(
+            amount, category, difficulty, question_type=question_type
+        )
     except opentdb.OpenTDBError as error:
         raise HTTPException(502, str(error)) from None
 
-    existing = set(
-        db.scalars(select(Question.text).where(Question.owner_id == user.id))
-    )
-    valid, rejected = importer.check_rows(
-        [(item["row"], item) for item in parsed], existing
-    )
+    existing = {
+        importer.clean(text).casefold()
+        for text in db.scalars(
+            select(Question.text).where(Question.owner_id == user.id)
+        )
+    }
+
+    preview_items: list[dict] = []
+    valid: list[dict] = []
+    rejected: list[dict] = []
+    seen = set(existing)
+
+    for item in parsed:
+        key = importer.clean(item["text"]).casefold()
+        is_dup = key in seen
+        preview_items.append({**item, "duplicate": is_dup})
+        if is_dup:
+            rejected.append({"row": item["row"], "reasons": ["duplicate question"]})
+        else:
+            seen.add(key)
+            valid.append(item)
 
     if save:
         mine = rows(db, Category, Category.owner_id == user.id)
-        categories = {c.name: c for c in mine}
+        categories = {c.name.casefold(): c for c in mine}
         for item in valid:
-            quiz_category = categories.get(item["category"])
+            cat_name = item["category"][:60]
+            quiz_category = categories.get(cat_name.casefold())
             if not quiz_category:
-                quiz_category = Category(owner_id=user.id, name=item["category"])
+                quiz_category = Category(owner_id=user.id, name=cat_name)
                 db.add(quiz_category)
                 db.flush()
-                categories[quiz_category.name] = quiz_category
+                categories[cat_name.casefold()] = quiz_category
             question = Question(
                 owner_id=user.id,
                 category_id=quiz_category.id,
                 text=item["text"],
+                question_type=item["question_type"],
+                explanation=None,
+                partial_credit=False,
                 difficulty=item["difficulty"],
                 points=item["points"],
             )
@@ -188,7 +211,7 @@ def import_opentdb_questions(
                 Option(
                     question_id=question.id,
                     text=text,
-                    is_correct=index == item["correct"],
+                    is_correct=index == item["correct_index"],
                 )
                 for index, text in enumerate(item["options"])
             )
@@ -207,5 +230,89 @@ def import_opentdb_questions(
         "total": len(parsed),
         "imported": len(valid),
         "rejected": rejected,
-        "preview": valid[:50],
+        "preview": preview_items[:50],
+    }
+
+
+@router.post("/teacher/import/opentdb/selected")
+def import_selected_opentdb_questions(
+    body: OpenTDBImportSelectedIn,
+    user=Depends(teacher),
+    db=Depends(core.get_db),
+):
+    existing = {
+        importer.clean(text).casefold()
+        for text in db.scalars(
+            select(Question.text).where(Question.owner_id == user.id)
+        )
+    }
+    mine = rows(db, Category, Category.owner_id == user.id)
+    categories = {c.name.casefold(): c for c in mine}
+
+    imported: list[dict] = []
+    rejected: list[dict] = []
+    seen = set(existing)
+
+    for idx, item in enumerate(body.questions, 1):
+        key = importer.clean(item.text).casefold()
+        if key in seen:
+            rejected.append({"row": idx, "reasons": ["duplicate question"]})
+            continue
+        seen.add(key)
+
+        cat_name = item.category[:60]
+        quiz_category = categories.get(cat_name.casefold())
+        if not quiz_category:
+            quiz_category = Category(owner_id=user.id, name=cat_name)
+            db.add(quiz_category)
+            db.flush()
+            categories[cat_name.casefold()] = quiz_category
+
+        question = Question(
+            owner_id=user.id,
+            category_id=quiz_category.id,
+            text=item.text,
+            question_type=item.question_type,
+            explanation=None,
+            partial_credit=False,
+            difficulty=item.difficulty,
+            points=item.points,
+        )
+        db.add(question)
+        db.flush()
+        db.add_all(
+            Option(
+                question_id=question.id,
+                text=opt_text,
+                is_correct=opt_idx == item.correct_index,
+            )
+            for opt_idx, opt_text in enumerate(item.options)
+        )
+        imported.append(
+            {
+                "id": question.id,
+                "text": question.text,
+                "category": cat_name,
+                "difficulty": question.difficulty,
+                "question_type": question.question_type,
+            }
+        )
+
+    db.add(
+        ImportReport(
+            owner_id=user.id,
+            filename="OpenTriviaDB (selected)",
+            total=len(body.questions),
+            imported=len(imported),
+            rejected=rejected,
+        )
+    )
+    db.commit()
+
+    return {
+        "selected": len(body.questions),
+        "total": len(body.questions),
+        "imported": len(imported),
+        "rejected": rejected,
+        "preview": imported,
     }

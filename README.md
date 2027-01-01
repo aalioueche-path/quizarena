@@ -72,14 +72,48 @@ docker compose up --build
 - `DATABASE_URL` — PostgreSQL or SQLite connection string
 - `JWT_SECRET` — at least 32 random characters
 - `ALLOWED_ORIGINS` — comma-separated CORS origins
-- `FRONTEND_URL` — base URL used in password reset emails
+- `FRONTEND_URL` — base URL used in verification and password reset emails
 - `SEED_PASSWORD` — password used by `seed.py`
-- `RESET_TOKEN_MINUTES` — expiration time for reset tokens (default `30`)
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` — optional SMTP config for sending password reset emails
+- `RESET_TOKEN_MINUTES` — expiration time in minutes for password reset tokens (default `30`)
+- `VERIFICATION_TOKEN_HOURS` — expiration time in hours for email verification and email-change tokens (default `24`)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` — SMTP configuration for sending verification, email-change, and password-reset emails
+- `SMTP_USE_TLS` — enable STARTTLS (default `true`; ignored when `SMTP_USE_SSL=true`)
+- `SMTP_USE_SSL` — use implicit SSL/TLS, typically on port `465` (default `false`)
 
-## Implemented Pages (All 31 from the Design Brief)
+### Configuring Email Service (SMTP)
 
-- **Public:** Home (`/`), Login (`/login`), Register (`/register`), Forgot password (`/forgot-password`), Reset password (`/reset-password`)
+Email verification, email-change confirmation, and password-reset links are sent via SMTP. Never commit real SMTP credentials to version control — set them in `backend/.env` or your host's environment variables.
+
+For **local testing** without sending real emails, you can run a local SMTP capture tool such as [Mailpit](https://github.com/axllent/mailpit):
+
+```env
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=no-reply@quizarena.local
+SMTP_USE_TLS=false
+SMTP_USE_SSL=false
+```
+
+For **production** (e.g., Gmail App Password, Brevo, Resend SMTP, Mailgun, or Postmark):
+
+```env
+FRONTEND_URL=https://your-frontend-domain.example
+SMTP_HOST=smtp.your-provider.example
+SMTP_PORT=587
+SMTP_USER=your-smtp-username
+SMTP_PASSWORD=your-smtp-password
+SMTP_FROM=no-reply@your-domain.example
+SMTP_USE_TLS=true
+SMTP_USE_SSL=false
+```
+
+> If `SMTP_HOST` is left empty, QuizArena logs a warning without exposing any verification or reset tokens, and emails are not delivered.
+
+## Implemented Pages
+
+- **Public:** Home (`/`), Login (`/login`), Register (`/register`), Verify email (`/verify-email`), Forgot password (`/forgot-password`), Reset password (`/reset-password`)
 - **Student:** Dashboard, Available quizzes, Quiz instructions (`/student/quizzes/:id`), Quiz player, Results, History, Leaderboard, Profile
 - **Teacher:** Dashboard, Question bank, New/Edit question, Categories, Quiz management, Quiz builder (manual & random quotas), Import questions (CSV/JSON), Teacher results (CSV export), Analytics, Profile
 - **Admin:** Dashboard, User management, Admin quizzes, Platform settings
