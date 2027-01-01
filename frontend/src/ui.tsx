@@ -75,6 +75,7 @@ export function statusTone(
 ): 'emerald' | 'amber' | 'slate' | 'indigo' | 'red' {
   switch (status.toUpperCase()) {
     case 'PUBLISHED':
+    case 'AVAILABLE':
     case 'ACTIVE':
     case 'SUBMITTED':
     case 'EASY':
@@ -82,7 +83,11 @@ export function statusTone(
     case 'DRAFT':
     case 'MEDIUM':
     case 'IN_PROGRESS':
+    case 'PARTIAL':
       return 'amber'
+    case 'SCHEDULED':
+      return 'indigo'
+    case 'CLOSED':
     case 'ARCHIVED':
     case 'INACTIVE':
     case 'EXPIRED':
@@ -118,6 +123,86 @@ export function ErrorBanner({ text }: { text?: string }) {
     >
       {text}
     </p>
+  )
+}
+
+export function getPasswordError(password: string): string {
+  if (password.length < 8) return 'Password must be at least 8 characters long.'
+  if (
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/\d/.test(password) ||
+    !/[^A-Za-z0-9]/.test(password)
+  ) {
+    return 'Password must include uppercase, lowercase, a number, and a symbol.'
+  }
+  return ''
+}
+
+export function PasswordStrength({ password }: { password: string }) {
+  const score = [/.{8}/, /[A-Z]/, /[a-z]/, /\d/, /[^A-Za-z0-9]/].filter((r) =>
+    r.test(password),
+  ).length
+  return (
+    <div>
+      <meter
+        className="w-full"
+        aria-label="Password strength"
+        min={0}
+        max={5}
+        low={2}
+        high={4}
+        optimum={5}
+        value={score}
+      />
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        Use 8+ characters with uppercase, lowercase, numbers, and symbols.
+      </p>
+    </div>
+  )
+}
+
+export function formatCountdown(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds))
+  const days = Math.floor(s / 86400)
+  const hours = Math.floor((s % 86400) / 3600)
+  const mins = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  if (days > 0) return `${days}d ${hours}h ${mins}m`
+  if (hours > 0) return `${hours}h ${mins}m ${secs}s`
+  return `${mins}m ${String(secs).padStart(2, '0')}s`
+}
+
+export function Countdown({
+  targetIso,
+  label,
+  onExpire,
+}: {
+  targetIso: string
+  label: string
+  onExpire?: () => void
+}) {
+  const [left, setLeft] = useState(() =>
+    Math.max(
+      0,
+      Math.floor((new Date(targetIso).getTime() - Date.now()) / 1000),
+    ),
+  )
+  useEffect(() => {
+    const target = new Date(targetIso).getTime()
+    const tick = () => {
+      const next = Math.max(0, Math.floor((target - Date.now()) / 1000))
+      setLeft(next)
+      if (next === 0 && onExpire) onExpire()
+    }
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [targetIso, onExpire])
+  return (
+    <span className="tabular-nums">
+      {label} {formatCountdown(left)}
+    </span>
   )
 }
 

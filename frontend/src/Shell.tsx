@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   BookOpen,
   ClipboardCheck,
   FileQuestion,
@@ -17,8 +18,9 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { ComponentType, ReactNode, useState } from 'react'
+import { ComponentType, ReactNode, useEffect, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
+import { api } from './api'
 import { home, User, useAuth } from './auth'
 import { ThemeToggle } from './ui'
 
@@ -39,6 +41,7 @@ function getNav(user: User): { primary: NavItem[]; utility: NavItem[] } {
           },
         ]
       : []),
+    { label: 'Notifications', to: '/notifications', icon: Bell },
     { label: 'Settings', to: '/settings', icon: Settings },
     { label: 'Help', to: '/help', icon: HelpCircle },
   ]
@@ -89,6 +92,32 @@ function getNav(user: User): { primary: NavItem[]; utility: NavItem[] } {
 export default function Shell({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth()
   const [open, setOpen] = useState(false)
+  const [unread, setUnread] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    const fetchCount = () => {
+      api
+        .get<{ unread_count: number }>('/api/notifications/unread-count')
+        .then(({ data }) => {
+          if (active) setUnread(data.unread_count)
+        })
+        .catch(() => {})
+    }
+    fetchCount()
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<number>).detail
+      if (typeof detail === 'number') setUnread(detail)
+      else fetchCount()
+    }
+    window.addEventListener('quizarena-notifications-updated', onUpdated)
+    const timer = window.setInterval(fetchCount, 60000)
+    return () => {
+      active = false
+      window.removeEventListener('quizarena-notifications-updated', onUpdated)
+      window.clearInterval(timer)
+    }
+  }, [user?.id])
   const { primary, utility } = getNav(user!)
   const linkBase =
     'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition'
@@ -187,6 +216,18 @@ export default function Shell({ children }: { children: ReactNode }) {
             {user!.role.toLowerCase()}
           </span>
         </div>
+        <Link
+          to="/notifications"
+          className="relative grid size-11 cursor-pointer place-items-center rounded-xl transition hover:bg-slate-200/70 dark:hover:bg-slate-700/70"
+          aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}
+        >
+          <Bell className="size-5" />
+          {unread > 0 && (
+            <span className="bg-danger absolute top-1.5 right-1.5 grid min-w-5 place-items-center rounded-full px-1 text-[10px] leading-5 font-bold text-white">
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </Link>
         <ThemeToggle />
         <Link
           to={profileLink}

@@ -2,10 +2,17 @@ import { Eye, EyeOff, GraduationCap } from 'lucide-react'
 import { FormEvent, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, message } from '../api'
-import { ErrorBanner, SuccessBanner } from '../ui'
+import { useAuth } from '../auth'
+import {
+  ErrorBanner,
+  getPasswordError,
+  PasswordStrength,
+  SuccessBanner,
+} from '../ui'
 
 export function ForgotPassword() {
-  const [email, setEmail] = useState('')
+  const { user } = useAuth()
+  const [email, setEmail] = useState(user?.email || '')
   const [error, setError] = useState('')
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(false)
@@ -16,7 +23,9 @@ export function ForgotPassword() {
     setError('')
     setSent('')
     try {
-      const { data } = await api.post('/api/auth/forgot-password', { email })
+      const { data } = await api.post('/api/auth/forgot-password', {
+        email: email.trim(),
+      })
       setSent(data.message)
     } catch (err) {
       setError(message(err))
@@ -39,8 +48,8 @@ export function ForgotPassword() {
         </Link>
         <h1 className="text-center text-2xl font-extrabold">Forgot password</h1>
         <p className="text-center text-sm text-slate-600 dark:text-slate-300">
-          Enter your email address and we will send an expiring reset link if an
-          account matches.
+          Enter your registered email address and we will send an expiring reset
+          link if an account matches.
         </p>
         <label className="block text-sm font-medium">
           Email address
@@ -57,7 +66,12 @@ export function ForgotPassword() {
         <button className="btn w-full" disabled={busy}>
           {busy ? 'Sending…' : 'Send reset link'}
         </button>
-        <div className="text-center text-sm">
+        <div className="flex flex-wrap justify-center gap-4 text-sm">
+          {user && (
+            <Link className="underline" to="/settings">
+              Back to settings
+            </Link>
+          )}
           <Link className="underline" to="/login">
             Back to login
           </Link>
@@ -69,6 +83,7 @@ export function ForgotPassword() {
 
 export function ResetPassword() {
   const [params] = useSearchParams()
+  const { user, signOut } = useAuth()
   const [token, setToken] = useState(params.get('token') || '')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -77,14 +92,14 @@ export function ResetPassword() {
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const strength = [/.{8}/, /[A-Z]/, /\d/, /\W/].filter((r) =>
-    r.test(password),
-  ).length
-
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!token.trim()) {
       return setError('Reset token is missing from the link.')
+    }
+    const pwError = getPasswordError(password)
+    if (pwError) {
+      return setError(pwError)
     }
     if (password !== confirm) {
       return setError('The two passwords do not match.')
@@ -97,6 +112,7 @@ export function ResetPassword() {
         token: token.trim(),
         new_password: password,
       })
+      if (user) signOut()
       setDone(data.message)
     } catch (err) {
       setError(message(err))
@@ -156,16 +172,7 @@ export function ResetPassword() {
             </button>
           </span>
         </label>
-        <meter
-          className="w-full"
-          aria-label="Password strength"
-          min={0}
-          max={4}
-          low={2}
-          high={3}
-          optimum={4}
-          value={strength}
-        />
+        <PasswordStrength password={password} />
         <label className="block text-sm font-medium">
           Confirm new password
           <input
