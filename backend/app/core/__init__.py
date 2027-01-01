@@ -4,8 +4,10 @@ import logging
 import os
 import secrets
 import smtplib
+import ssl
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
+from pathlib import Path
 
 import bcrypt
 import jwt
@@ -13,7 +15,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-load_dotenv()
+ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=False)
 logger = logging.getLogger("quizarena")
 SECRET = os.environ["JWT_SECRET"]
 if len(SECRET) < 32:
@@ -85,21 +88,65 @@ def send_email(recipient: str, subject: str, text_body: str, html_body: str) -> 
     port_raw = os.getenv("SMTP_PORT", "587").strip()
     try:
         port = int(port_raw)
+        if not 1 <= port <= 65535:
+            raise ValueError("port out of range")
     except ValueError:
         logger.error("Invalid SMTP_PORT value; email (%s) was not sent.", subject)
         return False
+    timeout_raw = os.getenv("SMTP_TIMEOUT_SECONDS", "15").strip()
+    try:
+        timeout = max(1, int(timeout_raw))
+    except ValueError:
+        timeout = 15
+
     sender = os.getenv("SMTP_FROM", "no-reply@quizarena.local").strip()
     user = os.getenv("SMTP_USER", "").strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
     use_ssl = _as_bool(os.getenv("SMTP_USE_SSL"), default=False)
     use_tls = _as_bool(os.getenv("SMTP_USE_TLS"), default=not use_ssl)
 
-    if host.lower() == "smtp.gmail.com" and user and len(password) != 16:
-        logger.warning(
-            "Gmail SMTP usually requires a 16-character App Password (without spaces). "
-            "Current configured password length is %d.",
-            len(password),
+    if use_ssl and use_tls:
+        logger.error(
+            "Conflicting SMTP TLS settings for host=%s port=%s: "
+            "SMTP_USE_SSL and SMTP_USE_TLS cannot both be true. "
+            "Use SMTP_USE_TLS=true, SMTP_USE_SSL=false for port 587; "
+            "or SMTP_USE_SSL=true, SMTP_USE_TLS=false for port 465.",
+            host,
+            port,
         )
+        return False
+    if use_ssl and port == 587:
+        logger.error(
+            "Invalid SMTP configuration for host=%s port=587: "
+            "port 587 requires STARTTLS (smtplib.SMTP), not SMTP_SSL. "
+            "Set SMTP_USE_SSL=false and SMTP_USE_TLS=true.",
+            host,
+        )
+        return False
+    if not use_ssl and port == 465:
+        logger.warning(
+            "SMTP port 465 normally requires implicit SSL (SMTP_USE_SSL=true, "
+            "SMTP_USE_TLS=false)."
+        )
+    if host.lower() == "smtp.gmail.com" and user:
+        if not (
+            len(password) == 16
+            and password.isascii()
+            and password.isalpha()
+            and password.islower()
+        ):
+            logger.warning(
+                "Gmail SMTP requires a 16-letter lowercase App Password "
+                "(no spaces or symbols). Configured password length=%d.",
+                len(password),
+            )
+    if password and not user:
+        logger.error(
+            "SMTP_PASSWORD is set without SMTP_USER for host=%s port=%s.",
+            host,
+            port,
+        )
+        return False
 
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -107,32 +154,65 @@ def send_email(recipient: str, subject: str, text_body: str, html_body: str) -> 
     msg["To"] = recipient.strip()
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
-    smtp_cls = smtplib.SMTP_SSL if use_ssl else smtplib.SMTP
+
+    ssl_context = ssl.create_default_context()
+    stage = "connection"
     try:
-        with smtp_cls(host, port, timeout=10) as server:
+        smtp_cm = (
+            smtplib.SMTP_SSL(host, port, timeout=timeout, context=ssl_context)
+            if use_ssl
+            else smtplib.SMTP(host, port, timeout=timeout)
+        )
+        with smtp_cm as server:
+            stage = "EHLO"
             server.ehlo()
             if not use_ssl and use_tls:
-                server.starttls()
+                stage = "STARTTLS"
+                server.starttls(context=ssl_context)
+                stage = "EHLO (post-STARTTLS)"
                 server.ehlo()
             if user:
-                server.login(user, password)
+                stage = "authentication"
+                auth_ext = server.esmtp_features.get("auth", "").upper().split()
+                if "PLAIN" in auth_ext:
+                    # Single AUTH attempt avoids smtplib.login() retrying on a
+                    # socket already closed by Gmail after a 535 rejection.
+                    server.auth(
+                        "PLAIN",
+                        lambda _challenge=None: f"\0{user}\0{password}",
+                    )
+                else:
+                    server.login(user, password)
+            stage = "sending"
             server.send_message(msg)
         return True
-    except smtplib.SMTPAuthenticationError:
+    except smtplib.SMTPAuthenticationError as exc:
         logger.error(
-            "SMTP authentication failed for host=%s port=%s. "
-            "Check SMTP_USER and SMTP_PASSWORD (use a 16-char App Password for Gmail).",
+            "SMTP failed at stage=%s for host=%s port=%s (code=%s). "
+            "Verify SMTP_USER and SMTP_PASSWORD (use a valid 16-letter "
+            "Google App Password for Gmail).",
+            stage,
+            host,
+            port,
+            exc.smtp_code,
+        )
+        return False
+    except smtplib.SMTPServerDisconnected:
+        logger.error(
+            "SMTP failed at stage=%s for host=%s port=%s: "
+            "connection closed unexpectedly by server.",
+            stage,
             host,
             port,
         )
         return False
-    except (smtplib.SMTPException, OSError) as exc:
+    except (smtplib.SMTPException, ssl.SSLError, OSError) as exc:
         logger.error(
-            "SMTP delivery failed for host=%s port=%s (%s): %s",
+            "SMTP failed at stage=%s for host=%s port=%s (%s).",
+            stage,
             host,
             port,
             type(exc).__name__,
-            exc,
         )
         return False
 
