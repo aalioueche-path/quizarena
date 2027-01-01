@@ -1,7 +1,9 @@
-from sqlalchemy import case, func, select
+from collections import defaultdict
+
+from sqlalchemy import func, select
 
 from app.models import Attempt, AttemptQuestion, Option, Question, Quiz, User
-from app.services.quiz import utc
+from app.services.quiz import score_question, utc
 
 
 def finished(db, *where) -> list:
@@ -26,6 +28,7 @@ def finished(db, *where) -> list:
             "student_id": a.student_id,
             "student": name,
             "quiz": title,
+            "attempt_number": a.attempt_number,
             "score": a.score,
             "percent": round(max(a.score, 0) / total * 100),
             "seconds": int((utc(a.submitted_at) - utc(a.started_at)).total_seconds()),
@@ -42,20 +45,32 @@ def analytics(db, *where) -> dict:
     buckets = [0] * 5
     for percent in percents:
         buckets[min(percent // 20, 4)] += 1
-    wrong = func.sum(case((Option.is_correct.is_(True), 0), else_=1))
-    query = (
-        select(Question.text, func.count(), wrong)
-        .select_from(AttemptQuestion)
+
+    rows_data = db.execute(
+        select(AttemptQuestion, Question, Quiz.wrong_points)
         .join(Attempt, Attempt.id == AttemptQuestion.attempt_id)
         .join(Quiz, Quiz.id == Attempt.quiz_id)
         .join(Question, Question.id == AttemptQuestion.question_id)
-        .outerjoin(Option, Option.id == AttemptQuestion.selected_option_id)
         .where(Attempt.status != "IN_PROGRESS", *where)
-        .group_by(Question.id, Question.text)
-    )
+    ).all()
+    q_ids = {q.id for _, q, _ in rows_data}
+    opts_by_q: dict[int, list[Option]] = defaultdict(list)
+    if q_ids:
+        for opt in db.scalars(select(Option).where(Option.question_id.in_(q_ids))):
+            opts_by_q[opt.question_id].append(opt)
+
+    counts: dict[int, list] = {}
+    for aq, question, wrong_points in rows_data:
+        res = score_question(question, opts_by_q[question.id], aq, wrong_points)
+        entry = counts.setdefault(question.id, [question.text, 0, 0])
+        entry[1] += 1
+        if res["outcome"] != "CORRECT":
+            entry[2] += 1
+
     missed = [
         {"text": text, "miss_rate": round(bad / total * 100)}
-        for text, total, bad in db.execute(query)
+        for text, total, bad in counts.values()
+        if total > 0
     ]
     return {
         "attempts": len(items),
