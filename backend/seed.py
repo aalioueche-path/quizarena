@@ -24,7 +24,15 @@ with core.SessionLocal() as db:
         email = f"{role.lower()}@quizarena.dz"
         if not db.scalar(select(User).where(User.email == email)):
             name = f"Demo {role.title()}"
-            db.add(User(full_name=name, email=email, password_hash=password, role=role))
+            db.add(
+                User(
+                    full_name=name,
+                    email=email,
+                    password_hash=password,
+                    role=role,
+                    email_verified=True,
+                )
+            )
     db.commit()
     teacher = db.scalar(select(User).where(User.role == "TEACHER"))
     if not db.scalar(select(Quiz)):
