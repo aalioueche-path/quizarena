@@ -21,6 +21,8 @@ type DashboardPayload = {
     title: string
     minutes: number
     questions: number
+    availability?: string
+    active_attempt_id?: number | null
     attempt_id: number | null
     attempt_status: string | null
   }[]
@@ -173,18 +175,24 @@ export default function Dashboard() {
                         <Link
                           className="btn px-4 text-sm"
                           to={
-                            q.attempt_status &&
-                            q.attempt_status !== 'IN_PROGRESS'
-                              ? `/student/results/${q.attempt_id}`
-                              : `/student/quizzes/${q.id}`
+                            q.active_attempt_id
+                              ? `/student/quizzes/${q.id}`
+                              : q.attempt_status &&
+                                  q.attempt_status !== 'IN_PROGRESS' &&
+                                  q.availability === 'CLOSED'
+                                ? `/student/results/${q.attempt_id}`
+                                : `/student/quizzes/${q.id}`
                           }
                         >
-                          {q.attempt_status &&
-                          q.attempt_status !== 'IN_PROGRESS'
-                            ? 'Result'
-                            : q.attempt_id
-                              ? 'Resume'
-                              : 'Open'}
+                          {q.active_attempt_id
+                            ? 'Resume'
+                            : q.availability === 'SCHEDULED'
+                              ? 'Scheduled'
+                              : q.availability === 'CLOSED'
+                                ? q.attempt_id
+                                  ? 'Result'
+                                  : 'Closed'
+                                : 'Open'}
                         </Link>
                       </div>
                     ))}
