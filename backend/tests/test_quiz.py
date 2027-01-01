@@ -14,6 +14,7 @@ def login(role):
             email=f"{role}@x.dz".lower(),
             password_hash=core.hash_password("Secret123!"),
             role=role,
+            email_verified=True,
         )
         db.add(user)
         db.commit()

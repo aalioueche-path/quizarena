@@ -81,10 +81,21 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
     )
     assert blocked.status_code == 403
 
-    # Profile update, preferences & password change
+    # Direct email editing through PUT /api/me must be blocked
+    assert (
+        client.put(
+            "/api/me",
+            json={"full_name": "Hacker", "email": "hacked@x.dz"},
+            headers=student,
+        ).status_code
+        == 422
+    )
+    assert client.get("/api/me", headers=student).json()["email"] == "student@x.dz"
+
+    # Profile update (name only), preferences & password change
     upd = client.put(
         "/api/me",
-        json={"full_name": "Student Updated", "email": "student@x.dz"},
+        json={"full_name": "Student Updated"},
         headers=student,
     )
     assert upd.status_code == 200 and upd.json()["full_name"] == "Student Updated"
@@ -94,6 +105,80 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
         headers=student,
     )
     assert prefs.status_code == 200 and prefs.json()["theme"] == "dark"
+
+    # Email change flow requires current password & verification of new email
+    email_change_tokens = {}
+
+    def fake_email_change(recipient, raw_token):
+        email_change_tokens["email"] = recipient
+        email_change_tokens["token"] = raw_token
+        return True
+
+    monkeypatch.setattr(core, "send_email_change_verification", fake_email_change)
+    assert (
+        client.post(
+            "/api/me/email-change",
+            json={
+                "current_password": "WrongPassword!",
+                "new_email": "newstudent@x.dz",
+            },
+            headers=student,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/me/email-change",
+            json={
+                "current_password": "Secret123!",
+                "new_email": "student@x.dz",
+            },
+            headers=student,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/me/email-change",
+            json={
+                "current_password": "Secret123!",
+                "new_email": "teacher@x.dz",
+            },
+            headers=student,
+        ).status_code
+        == 409
+    )
+    req_change = client.post(
+        "/api/me/email-change",
+        json={
+            "current_password": "Secret123!",
+            "new_email": "newstudent@x.dz",
+        },
+        headers=student,
+    )
+    assert req_change.status_code == 200
+    assert email_change_tokens["email"] == "newstudent@x.dz"
+    # Old email remains active before verification
+    me_before = client.get("/api/me", headers=student).json()
+    assert me_before["email"] == "student@x.dz"
+    assert me_before["pending_email"] == "newstudent@x.dz"
+    # Verify email change updates email and clears pending_email
+    confirm_change = client.post(
+        "/api/auth/verify-email", json={"token": email_change_tokens["token"]}
+    )
+    assert confirm_change.status_code == 200
+    me_after = client.get("/api/me", headers=student).json()
+    assert me_after["email"] == "newstudent@x.dz"
+    assert me_after["pending_email"] is None
+    # Reusing the email-change token fails
+    assert (
+        client.post(
+            "/api/auth/verify-email", json={"token": email_change_tokens["token"]}
+        ).status_code
+        == 400
+    )
+
+    # Password change validates strength & rotates token version
     assert (
         client.put(
             "/api/me/password",
@@ -108,13 +193,26 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
     assert (
         client.put(
             "/api/me/password",
-            json={"current_password": "Secret123!", "new_password": "NewPassword1!"},
+            json={
+                "current_password": "Secret123!",
+                "new_password": "weakpassword",
+            },
             headers=student,
         ).status_code
-        == 204
+        == 422
     )
+    pw_change = client.put(
+        "/api/me/password",
+        json={"current_password": "Secret123!", "new_password": "NewPassword1!"},
+        headers=student,
+    )
+    assert pw_change.status_code == 200
+    # Old JWT is invalidated after password change
+    assert client.get("/api/me", headers=student).status_code == 401
+    student = {"Authorization": "Bearer " + pw_change.json()["access_token"]}
+    assert client.get("/api/me", headers=student).status_code == 200
 
-    # Password reset single-use & expiry handling
+    # Password reset single-use, strength, expiry, and session invalidation
     captured = {}
 
     def fake_send(recipient, raw_token):
@@ -129,16 +227,35 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
     assert res_unknown.status_code == 200
     assert "token" not in captured
 
-    res_known = client.post("/api/auth/forgot-password", json={"email": "student@x.dz"})
+    res_known = client.post(
+        "/api/auth/forgot-password", json={"email": "newstudent@x.dz"}
+    )
     assert res_known.status_code == 200
-    assert "message" in res_known.json()
+    assert res_known.json()["message"] == res_unknown.json()["message"]
     raw_token = captured["token"]
 
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": raw_token, "new_password": "weakpassword"},
+        ).status_code
+        == 422
+    )
     reset_ok = client.post(
         "/api/auth/reset-password",
         json={"token": raw_token, "new_password": "ResetPassword9!"},
     )
     assert reset_ok.status_code == 200
+    # Existing session token must be invalidated after reset
+    assert client.get("/api/me", headers=student).status_code == 401
+    # New password works
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": "newstudent@x.dz", "password": "ResetPassword9!"},
+        ).status_code
+        == 200
+    )
     # Reusing the same token must fail
     reset_reuse = client.post(
         "/api/auth/reset-password",
@@ -148,7 +265,7 @@ def test_admin_settings_profile_and_reset_flows(monkeypatch):
 
     # Expired token must fail
     with core.SessionLocal() as db:
-        u = db.scalar(select(User).where(User.email == "student@x.dz"))
+        u = db.scalar(select(User).where(User.email == "newstudent@x.dz"))
         db.add(
             PasswordResetToken(
                 user_id=u.id,
